@@ -8,8 +8,6 @@ postoji više diskova koji se tretiraju kao jedan veliki logički disk sa ciljem
 performansi i povećanjem otpornosti na otkaze. Treba obezbediti mogućnost zamene
 pokvarenog diska u toku rada sistema i oporavak od otkaza.
 
----
-
 ## Opšti zahtevi
 
 ### Odnos projekta i korisničke aplikacije
@@ -25,7 +23,6 @@ poziva.
 Detaljan opis xv6 operativnog sistema se može naći u knjizi na adresi (pristupljeno: 9.11.2023. godine)
 https://pdos.csail.mit.edu/6.S081/2023/xv6/book-riscv-rev3.pdf
 
----
 
 ## Prvi deo (20 poena)
 
