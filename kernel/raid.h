@@ -12,13 +12,38 @@
 #include "spinlock.h"
 #include "proc.h"
 #include "raid.h"
+#include "fs.h"
+
+#define SIZE_OF_DISK_MB 128UL
+#define SIZE_OF_DISK_BYTES (SIZE_OF_DISK_MB * 1024UL * 1024UL)
+#define NUM_OF_BLOCKS_PER_DISK (SIZE_OF_DISK_BYTES / BSIZE)
+#define CONFIGURATION_BLOCK_LOCATION NUM_OF_BLOCKS_PER_DISK-1 //location of a last block
 
 enum RAID_TYPE {RAID0, RAID1, RAID0_1, RAID4, RAID5};
+
 int init_raid(enum RAID_TYPE raid);
 int read_raid(int blkn, uchar* data);
 int write_raid(int blkn, uchar* data);
 int disk_fail_raid(int diskn);
 int disk_repaired_raid(int diskn);
 int info_raid(uint *blkn, uint *blks, uint *diskn);
+int destroy_raid();
+
+
+int write_raid0(int blkn, uchar* data);
+int read_raid0(int blkn, uchar* data);
+
+int write_raid1(int blkn, uchar* data);
+int read_raid1(int blkn, uchar* data);
+
+int write_raid10(int blkn, uchar* data);
+int read_raid10(int blkn, uchar* data);
+
+int write_raid4(int blkn, uchar* data);
+int read_raid4(int blkn, uchar* data);
+
+int write_raid5(int blkn, uchar* data);
+int read_raid5(int blkn, uchar* data);
+
 
 #endif //XV6_RISCV_OS2_RSICV_RAID_RAID_H
