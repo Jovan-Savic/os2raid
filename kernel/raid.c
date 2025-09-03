@@ -203,7 +203,7 @@ int read_raid1(int blkn, uchar* data){
 		read_block(i+1,blkn,data);
 		return 0;
 	}
-	//All raid1 disks are broken
+	// All raid1 disks are broken
     return -1;
 }
 
@@ -217,6 +217,6 @@ int write_raid1(int blkn, uchar* data){
 		write_block(i+1,blkn,data);
 		return 0;
 	}
-	//All raid1 disks are broken
+	// All raid1 disks are broken
     return -1;
 }
