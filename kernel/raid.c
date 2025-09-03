@@ -5,11 +5,11 @@
 #include "raid.h"
 
 static struct RAIDINFO{
-    uint diskSz; //disk size is given in blocks!!!
+    uint diskSz; //disk size is given in blocks
     uint diskNum; //2
     uint blockSz; //1024
-    uint init;
-    enum RAID_TYPE type;
+    uint init;	//0 or 1
+    enum RAID_TYPE type; // Raid0, Raid1, Raid01, Raid4 & Raid5
 } raidInfo;
 
 static struct DISK{
@@ -17,10 +17,7 @@ static struct DISK{
     uint lastRead;
 } disks[DISKS];
 
-//dodati raid stvari idk
-
-
-
+//sys_ functions reserved for fetching args
 
 uint64 sys_init_raid(void){
     int raid;
@@ -111,7 +108,7 @@ int read_raid(int blkn, uchar* data){
         case RAID0:
             return read_raid0(blkn,data);
         case RAID1:
-            //return read_raid1(blkn,data);
+            return read_raid1(blkn,data);
         case RAID0_1:
             //return read_raid01(blkn,data);
         case RAID4:
@@ -132,7 +129,7 @@ int write_raid(int blkn, uchar* data){
         case RAID0:
             return write_raid0(blkn,data);
         case RAID1:
-            //return read_raid1(blkn,data);
+            return write_raid1(blkn,data);
         case RAID0_1:
             //return read_raid01(blkn,data);
         case RAID4:
@@ -144,14 +141,14 @@ int write_raid(int blkn, uchar* data){
     }
     return -1;
 };
-
+//Indexing disks from 0 to DISKS-1, hence diskn-1
 int disk_fail_raid(int diskn){
-	disks[diskn].isOk=0;
+	disks[diskn-1].isOk= 0;
     return 0;
 };
 
 int disk_repaired_raid(int diskn){
-    disks[diskn].isOk = 1;
+    disks[diskn-1].isOk = 1;
     return 0;
 };
 
@@ -170,7 +167,7 @@ int destroy_raid(){
     return 0;
 };
 
-
+//read_block and write_block see disk0 reserved for userprogs, hence +1
 
 int read_raid0(int blkn, uchar* data){
 
@@ -183,6 +180,7 @@ int read_raid0(int blkn, uchar* data){
     read_block(d+1,b,data);
     return 0;
 }
+
 int write_raid0(int blkn, uchar* data){
     int d = blkn % raidInfo.diskNum;
     int b = blkn / raidInfo.diskNum;
@@ -192,4 +190,33 @@ int write_raid0(int blkn, uchar* data){
 
     write_block(d+1,b,data);
     return 0;
+}
+
+
+int read_raid1(int blkn, uchar* data){
+
+	if(blkn >= raidInfo.diskSz || blkn<0) return -2;
+
+	for(int i =0; i <raidInfo.diskNum;i++){
+		if(!disks[i].isOk) continue;
+
+		read_block(i+1,blkn,data);
+		return 0;
+	}
+	//All raid1 disks are broken
+    return -1;
+}
+
+
+int write_raid1(int blkn, uchar* data){
+    if(blkn >= raidInfo.diskSz || blkn<0) return -2;
+
+	for(int i =0; i <raidInfo.diskNum;i++){
+		if(!disks[i].isOk) continue;
+
+		write_block(i+1,blkn,data);
+		return 0;
+	}
+	//All raid1 disks are broken
+    return -1;
 }

@@ -30,6 +30,8 @@ int info_raid(uint *blkn, uint *blks, uint *diskn);
 int destroy_raid();
 
 
+//Check bounds & check disks first
+//shouldnt be in header, to move soon
 int write_raid0(int blkn, uchar* data);
 int read_raid0(int blkn, uchar* data);
 
