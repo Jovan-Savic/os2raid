@@ -131,6 +131,6 @@ Helpful resources:
    Runs xv6 with RAID support.  
 4. Test with:
    ```bash
-   javni_test   # edit user program for testing
+   javni_test      # edit user program for testing
    make clean      # cleanup build files
    ```
