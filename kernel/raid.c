@@ -14,7 +14,6 @@ static struct RAIDINFO{
 
 static struct DISK{
     uint isOk;
-    uint lastRead;
 } disks[DISKS];
 
 //sys_ functions reserved for fetching args
@@ -110,7 +109,7 @@ int read_raid(int blkn, uchar* data){
         case RAID1:
             return read_raid1(blkn,data);
         case RAID0_1:
-            //return read_raid01(blkn,data);
+            return read_raid01(blkn,data);
         case RAID4:
             //return read_raid4(blkn,data);
         case RAID5:
@@ -131,7 +130,7 @@ int write_raid(int blkn, uchar* data){
         case RAID1:
             return write_raid1(blkn,data);
         case RAID0_1:
-            //return read_raid01(blkn,data);
+            return write_raid01(blkn,data);
         case RAID4:
             //return read_raid4(blkn,data);
         case RAID5:
@@ -175,7 +174,7 @@ int read_raid0(int blkn, uchar* data){
     int b = blkn / raidInfo.diskNum;
 
     if(!disks[d].isOk) return -1;
-    if(b >= raidInfo.diskSz) return -2;
+     if(b >= raidInfo.diskSz || b<0) return -2;
 
     read_block(d+1,b,data);
     return 0;
@@ -186,7 +185,7 @@ int write_raid0(int blkn, uchar* data){
     int b = blkn / raidInfo.diskNum;
 
     if(!disks[d].isOk) return -1;
-    if(b >= raidInfo.diskSz) return -2;
+      if(b >= raidInfo.diskSz || b<0) return -2;
 
     write_block(d+1,b,data);
     return 0;
@@ -198,10 +197,10 @@ int read_raid1(int blkn, uchar* data){
 	if(blkn >= raidInfo.diskSz || blkn<0) return -2;
 
 	for(int i =0; i <raidInfo.diskNum;i++){
-		if(!disks[i].isOk) continue;
-
-		read_block(i+1,blkn,data);
-		return 0;
+		if(disks[i].isOk){
+			read_block(i+1,blkn,data);
+			return 0;
+		}
 	}
 	// All raid1 disks are broken
     return -1;
@@ -209,14 +208,62 @@ int read_raid1(int blkn, uchar* data){
 
 
 int write_raid1(int blkn, uchar* data){
+
     if(blkn >= raidInfo.diskSz || blkn<0) return -2;
+	int f = -1; //must write in both pairs if possible
 
 	for(int i =0; i <raidInfo.diskNum;i++){
-		if(!disks[i].isOk) continue;
-
-		write_block(i+1,blkn,data);
-		return 0;
+		if(disks[i].isOk){
+			f=0;
+			write_block(i+1,blkn,data);
+		}
 	}
+
 	// All raid1 disks are broken
+    return f;
+}
+
+int read_raid01(int blkn, uchar* data){
+	int stripelen = raidInfo.diskNum/2;
+
+	int b = blkn/stripelen;
+	int d = blkn%stripelen;
+	int dr= d+stripelen;
+
+	if(b >= raidInfo.diskSz || b<0) return -2;
+
+	if(disks[d].isOk){
+
+	    read_block(d+1,b,data);
+	    return 0;
+	}
+	else if(disks[dr].isOk){
+
+	    read_block(dr+1,b,data);
+	    return 0;
+	}
     return -1;
+}
+
+int write_raid01(int blkn, uchar* data){
+	int stripelen = raidInfo.diskNum/2;
+
+	int b = blkn/stripelen;
+	int d = blkn%stripelen;
+	int dr= d+stripelen;
+	int f = -1;//must write in both pairs if possible
+
+	if(b >= raidInfo.diskSz || b<0) return -2;
+
+	if(disks[d].isOk){
+
+	    write_block(d+1,b,data);
+	    f= 0;
+	}
+	if(disks[dr].isOk){
+
+	    write_block(dr+1,b,data);
+	    f= 0;
+	}
+    return f;
 }

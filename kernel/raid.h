@@ -38,8 +38,8 @@ int read_raid0(int blkn, uchar* data);
 int write_raid1(int blkn, uchar* data);
 int read_raid1(int blkn, uchar* data);
 
-int write_raid10(int blkn, uchar* data);
-int read_raid10(int blkn, uchar* data);
+int write_raid01(int blkn, uchar* data);
+int read_raid01(int blkn, uchar* data);
 
 int write_raid4(int blkn, uchar* data);
 int read_raid4(int blkn, uchar* data);
