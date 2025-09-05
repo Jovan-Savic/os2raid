@@ -147,8 +147,54 @@ int disk_fail_raid(int diskn){
 };
 
 int disk_repaired_raid(int diskn){
-    disks[diskn-1].isOk = 1;
-    return 0;
+
+    if(disks[diskn-1].isOk) return -1;
+
+    uchar data[BSIZE];
+    int f = -1;
+     switch(raidInfo.type){
+        case RAID0:
+            printf(" Nemam sta da popravim! \n");
+            f=0;
+            break;
+        case RAID1:
+            for(int i =0; i <raidInfo.diskNum;i++){
+		        if(disks[i].isOk){
+			        for(int j=0; j <raidInfo.diskSz;j++){
+			            printf("popravljam block br %d \n", j);
+			            read_block(i+1,j,data);
+			            write_block(diskn,j,data);
+			        }
+			        f=0;
+			        break;
+		        }
+	        }
+	        break;
+        case RAID0_1:
+
+            int stripelen = raidInfo.diskNum/2;
+            int dr= diskn+stripelen;
+		        if(disks[dr].isOk){
+		            printf(" Parnjak je ok, kopiram!" );
+			        for(int j=0; j < raidInfo.diskSz;j++){
+			            printf(" Popravljam blok %d \n", j);
+			            read_block(dr,j,data);
+			            write_block(diskn,j,data);
+			        }
+			        f=0;
+			        break;
+		        }
+	        break;
+        case RAID4:
+            //return read_raid4(blkn,data);
+        case RAID5:
+            //return read_raid5(blkn,data);
+        default:
+            break;
+    }
+
+    if(f==0) disks[diskn-1].isOk = 1;
+    return f;
 };
 
 int info_raid(uint *blkn, uint *blks, uint *diskn){
@@ -175,7 +221,7 @@ int read_raid0(int blkn, uchar* data){
 
     if(!disks[d].isOk) return -1;
      if(b >= raidInfo.diskSz || b<0) return -2;
-
+    printf(" Read from disk %d \n", d);
     read_block(d+1,b,data);
     return 0;
 }
@@ -199,6 +245,7 @@ int read_raid1(int blkn, uchar* data){
 	for(int i =0; i <raidInfo.diskNum;i++){
 		if(disks[i].isOk){
 			read_block(i+1,blkn,data);
+			printf(" Read from disk %d \n", i);
 			return 0;
 		}
 	}
@@ -233,13 +280,14 @@ int read_raid01(int blkn, uchar* data){
 	if(b >= raidInfo.diskSz || b<0) return -2;
 
 	if(disks[d].isOk){
-
+        printf(" Read from disk %d \n", d);
 	    read_block(d+1,b,data);
 	    return 0;
 	}
 	else if(disks[dr].isOk){
 
 	    read_block(dr+1,b,data);
+	    printf(" Read from disk %d \n", dr);
 	    return 0;
 	}
     return -1;

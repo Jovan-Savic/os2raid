@@ -24,13 +24,14 @@ main(int argc, char *argv[])
 
   check_data(blocks, blk, block_size);
 	printf("First checkpoint successful! \n");
-	disk_fail_raid(2);
+	disk_fail_raid(1);
 
   	check_data(blocks, blk, block_size);
 
 	printf("Second checkpoint successful! \n");
-  disk_repaired_raid(2);
-
+  disk_repaired_raid(1);
+  disk_fail_raid(2);
+  disk_fail_raid(3);
   check_data(blocks, blk, block_size);
 
   free(blk);

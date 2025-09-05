@@ -14,7 +14,7 @@
 #include "raid.h"
 #include "fs.h"
 
-#define SIZE_OF_DISK_MB 128UL
+#define SIZE_OF_DISK_MB 1UL
 #define SIZE_OF_DISK_BYTES (SIZE_OF_DISK_MB * 1024UL * 1024UL)
 #define NUM_OF_BLOCKS_PER_DISK (SIZE_OF_DISK_BYTES / BSIZE)
 #define CONFIGURATION_BLOCK_LOCATION NUM_OF_BLOCKS_PER_DISK-1 //location of a last block

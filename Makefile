@@ -52,11 +52,11 @@ endif
 
 
 ifndef DISKS
-DISKS := 2 # How many RAID disks
+DISKS := 4 # How many RAID disks
 endif
 
 ifndef DISK_SIZE
-DISK_SIZE := 128M
+DISK_SIZE := 1M
 endif
 
 RAID_DISKS = $(shell count=`expr $(DISKS) - 1`; for i in `seq 0 $$count`; do echo -n "disk_$$i.img "; done)
