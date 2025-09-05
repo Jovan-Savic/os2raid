@@ -7,13 +7,13 @@ void check_data(uint blocks, uchar *blk, uint block_size);
 int
 main(int argc, char *argv[])
 {
-  init_raid(RAID1);
+  init_raid(RAID4);
 
   uint disk_num, block_num, block_size;
   info_raid(&block_num, &block_size, &disk_num);
 
   uint blocks = (512 > block_num ? block_num : 512);
-
+  printf("Commencing test... \n");
   uchar* blk = malloc(block_size);
   for (uint i = 0; i < blocks; i++) {
     for (uint j = 0; j < block_size; j++) {
@@ -25,11 +25,11 @@ main(int argc, char *argv[])
     check_data(blocks, blk, block_size);
 	printf("First checkpoint successful! \n");
 
-	disk_fail_raid(1);
+	disk_fail_raid(4);
   	check_data(blocks, blk, block_size);
 	printf("Second checkpoint successful! \n");
 
-    disk_repaired_raid(1);
+    disk_repaired_raid(4);
     check_data(blocks, blk, block_size);
     free(blk);
     printf("Test finished succesfuly \n");
