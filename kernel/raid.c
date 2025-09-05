@@ -149,41 +149,14 @@ int disk_fail_raid(int diskn){
 int disk_repaired_raid(int diskn){
 
     if(disks[diskn-1].isOk) return -1;
-
-    uchar data[BSIZE];
-    int f = -1;
-     switch(raidInfo.type){
+    disks[diskn-1].isOk = 1;
+    switch(raidInfo.type){
         case RAID0:
-            printf(" Nemam sta da popravim! \n");
-            f=0;
-            break;
+            return 0;
         case RAID1:
-            for(int i =0; i <raidInfo.diskNum;i++){
-		        if(disks[i].isOk){
-			        for(int j=0; j <raidInfo.diskSz;j++){
-			            printf("popravljam block br %d \n", j);
-			            read_block(i+1,j,data);
-			            write_block(diskn,j,data);
-			        }
-			        f=0;
-			        break;
-		        }
-	        }
-	        break;
+            return repaired_raid1(diskn);
         case RAID0_1:
-
-            int stripelen = raidInfo.diskNum/2;
-            int dr= diskn+stripelen;
-		        if(disks[dr].isOk){
-		            printf(" Parnjak je ok, kopiram!" );
-			        for(int j=0; j < raidInfo.diskSz;j++){
-			            printf(" Popravljam blok %d \n", j);
-			            read_block(dr,j,data);
-			            write_block(diskn,j,data);
-			        }
-			        f=0;
-			        break;
-		        }
+            return repaired_raid01(diskn);
 	        break;
         case RAID4:
             //return read_raid4(blkn,data);
@@ -192,9 +165,7 @@ int disk_repaired_raid(int diskn){
         default:
             break;
     }
-
-    if(f==0) disks[diskn-1].isOk = 1;
-    return f;
+    return -1;
 };
 
 int info_raid(uint *blkn, uint *blks, uint *diskn){
@@ -275,7 +246,7 @@ int read_raid01(int blkn, uchar* data){
 
 	int b = blkn/stripelen;
 	int d = blkn%stripelen;
-	int dr= d+stripelen;
+	int dr= (d+stripelen) % raidInfo.diskNum;
 
 	if(b >= raidInfo.diskSz || b<0) return -2;
 
@@ -298,7 +269,7 @@ int write_raid01(int blkn, uchar* data){
 
 	int b = blkn/stripelen;
 	int d = blkn%stripelen;
-	int dr= d+stripelen;
+	int dr= (d+stripelen) % raidInfo.diskNum;
 	int f = -1;//must write in both pairs if possible
 
 	if(b >= raidInfo.diskSz || b<0) return -2;
@@ -314,4 +285,36 @@ int write_raid01(int blkn, uchar* data){
 	    f= 0;
 	}
     return f;
+}
+
+int repaired_raid1(int diskn){
+    uchar data[BSIZE];
+	int d= diskn-1;
+    for(int i =0; i <raidInfo.diskNum;i++){
+        if(disks[i].isOk){
+            for(int j=0; j <raidInfo.diskSz;j++){
+                printf("popravljam block br %d \n", j);
+                read_block(i+1,j,data);
+                write_block(d+1,j,data);
+            }
+            return 0;
+        }
+    }
+    return -1;
+}
+int repaired_raid01(int diskn){
+    uchar data[BSIZE];
+    int stripelen = raidInfo.diskNum/2;
+	int d = diskn-1;
+	int dr= (d+stripelen) % raidInfo.diskNum;
+    if(disks[dr].isOk){
+        printf(" Parnjak je ok, kopiram!" );
+        for(int j=0; j < raidInfo.diskSz;j++){
+            printf(" Popravljam blok %d \n", j);
+            read_block(dr+1,j,data);
+            write_block(d+1,j,data);
+        }
+        return 0;
+    }
+    return -1;
 }
