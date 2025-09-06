@@ -3,11 +3,11 @@
 #include "user/user.h"
 
 void check_data(uint blocks, uchar *blk, uint block_size);
-
+static int f = 1;
 int
 main(int argc, char *argv[])
 {
-  init_raid(RAID4);
+  init_raid(RAID5);
 
   uint disk_num, block_num, block_size;
   info_raid(&block_num, &block_size, &disk_num);
@@ -25,14 +25,18 @@ main(int argc, char *argv[])
     check_data(blocks, blk, block_size);
 	printf("First checkpoint successful! \n");
 
-	disk_fail_raid(4);
+	disk_fail_raid(1);
   	check_data(blocks, blk, block_size);
 	printf("Second checkpoint successful! \n");
 
+    disk_repaired_raid(1);
+    disk_fail_raid(4);
+    check_data(blocks, blk, block_size);
     disk_repaired_raid(4);
+    disk_fail_raid(2);
     check_data(blocks, blk, block_size);
     free(blk);
-    printf("Test finished succesfuly \n");
+    if(f)printf("Test finished succesfuly \n");
   exit(0);
 }
 
@@ -45,6 +49,7 @@ void check_data(uint blocks, uchar *blk, uint block_size)
     {
       if ((uchar)(j + i) != blk[j])
       {
+        f=0;
         printf("expected=%d got=%d", j + i, blk[j]);
         printf("Data in the block %d faulty\n", i);
         break;

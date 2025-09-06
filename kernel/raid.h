@@ -50,4 +50,5 @@ int read_raid5(int blkn, uchar* data);
 int repaired_raid01(int diskn);
 int repaired_raid1(int diskn);
 int repaired_raid4(int diskn);
+int repaired_raid5(int diskn);
 #endif //XV6_RISCV_OS2_RSICV_RAID_RAID_H
