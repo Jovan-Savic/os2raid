@@ -17,12 +17,16 @@ static struct DISK{
 } disks[DISKS];
 
 //for raid4/5
-static uchar raid_oldbuf[BSIZE];
-static uchar raid_parbuf[BSIZE];
+static uchar buf1[BSIZE];
+static uchar buf2[BSIZE];
 
-
-
-
+struct raidblock {
+    enum RAID_TYPE type;
+    uint diskNum; 
+    uint blockSz;
+    uint diskSz;
+    uint isOk;
+};
 //sys_ functions reserved for fetching args
 
 uint64 sys_init_raid(void){
@@ -96,22 +100,67 @@ uint64 sys_destroy_raid(void){
 //Indexing disks from 0 to DISKS-1, hence diskn-1
 //read_block and write_block see disk0 reserved for userprogs, hence +1
 
+void save_raidblock(void) {
+    struct raidblock rb;
+
+    rb.type = raidInfo.type;
+    rb.diskNum = raidInfo.diskNum;
+    rb.blockSz = raidInfo.blockSz;
+    rb.diskSz  = raidInfo.diskSz;
+
+    uchar * buf = buf1;
+    memset(buf, 0, BSIZE);
+
+
+    for (int i = 0; i < raidInfo.diskNum; i++) {
+        rb.isOk = disks[i].isOk;
+        memmove(buf, &rb, sizeof(rb));
+        write_block(i+1, NUM_OF_BLOCKS_PER_DISK-1, buf);
+    }
+}
+
+int load_raidblock(void) {
+    struct raidblock rb;
+    uchar * buf = buf1;
+    int f =-1;
+    for (int i = 0; i < DISKS; i++) {
+
+        read_block(i + 1, NUM_OF_BLOCKS_PER_DISK - 1, buf);
+        memmove(&rb, buf, sizeof(rb));
+        disks[i].isOk = rb.isOk;
+        if (!disks[i].isOk) continue;
+        raidInfo.type    = rb.type;
+        raidInfo.diskNum = rb.diskNum;
+        raidInfo.blockSz = rb.blockSz;
+        raidInfo.diskSz  = rb.diskSz;
+        raidInfo.init    = 1;
+        f=0;
+    }
+    return f;
+}
+
+
 int init_raid(enum RAID_TYPE raid){
     raidInfo.type = raid; //raid0
     raidInfo.diskNum = DISKS; //2
     raidInfo.blockSz = BSIZE; //1024
-    raidInfo.diskSz = NUM_OF_BLOCKS_PER_DISK; //1024
+    raidInfo.diskSz = NUM_OF_BLOCKS_PER_DISK - 1; //1024
 	raidInfo.init = 1;
 
     for(int i = 0; i < DISKS; i++){
         disks[i].isOk = 1;
     }
+    save_raidblock();
     return 0;
 };
 
 int info_raid(uint *blkn, uint *blks, uint *diskn){
-    if(!raidInfo.init) return -1;
-
+    if (!raidInfo.init) {
+        if (load_raidblock() < 0) {
+            printf("RAID load failed\n");
+            return -1;
+        }
+    }
     *blkn = raidInfo.diskSz;
     *blks = raidInfo.blockSz;
     *diskn = raidInfo.diskNum;
@@ -121,23 +170,31 @@ int info_raid(uint *blkn, uint *blks, uint *diskn){
 
 int destroy_raid(){
     raidInfo.init = 0;
+    save_raidblock();
     return 0;
+
 };
 
 int disk_fail_raid(int diskn){
-      uchar *buf = raid_oldbuf;
+      uchar *buf = buf1;
       memset(buf, 0, BSIZE);
       printf("Breaking disk no%d \n", diskn-1);
        for(int j=0; j <raidInfo.diskSz;j++){
                 write_block(diskn,j,buf);
             }
 	disks[diskn-1].isOk= 0;
+      save_raidblock();
     return 0;
 };
 
 //==================================================================================================
 int read_raid(int blkn, uchar* data){
-    if(raidInfo.init==0) return -1;
+    if (!raidInfo.init) {
+        if (load_raidblock() < 0) {
+            printf("RAID load failed\n");
+            return -1;
+        }
+    }
 
     switch(raidInfo.type){
         case RAID0:
@@ -221,8 +278,8 @@ int read_raid4(int blkn, uchar* data){
     }
     else {
         printf(" Parity read from disk %d \n", d);
-        uchar * parity = raid_parbuf;
-        uchar * buf = raid_oldbuf;
+        uchar * parity = buf2;
+        uchar * buf = buf1;
 
         read_block(dataDisks+1, b, parity);
 
@@ -262,8 +319,8 @@ int read_raid5(int blkn, uchar *data){
     }else{
 
       printf(" Parity read from disk %d \n", d);
-      uchar * parity = raid_parbuf;
-      uchar * buf = raid_oldbuf;
+      uchar * parity = buf2;
+      uchar * buf = buf1;
 
     read_block(parityBlock+1, b, parity);
 
@@ -285,7 +342,12 @@ int read_raid5(int blkn, uchar *data){
 
 //==================================================================================================
 int write_raid(int blkn, uchar* data){
-    if(raidInfo.init==0) return -1;
+    if (!raidInfo.init) {
+        if (load_raidblock() < 0) {
+            printf("RAID load failed\n");
+            return -1;
+        }
+    }
 
     switch(raidInfo.type){
         case RAID0:
@@ -365,8 +427,8 @@ int write_raid4(int blkn, uchar* data){
     if(!disks[d].isOk) return -1;
     if(b >= raidInfo.diskSz || b < 0) return -2;
 
-    uchar * parity = raid_parbuf;
-    uchar * old = raid_oldbuf;
+    uchar * parity = buf2;
+    uchar * old = buf1;
 
     read_block(d+1, b, old);
     read_block(dataDisks+1, b, parity);
@@ -395,8 +457,8 @@ int write_raid5(int blkn, uchar *data){
     if(b >= raidInfo.diskSz || b < 0) return -2;
 
 
-    uchar * parity = raid_parbuf;
-    uchar * old = raid_oldbuf;
+    uchar * parity = buf2;
+    uchar * old = buf1;
 
     read_block(d+1, b, old);
     read_block(parityBlock+1, b, parity);
@@ -413,9 +475,15 @@ int write_raid5(int blkn, uchar *data){
 
 //==================================================================================================
 int disk_repaired_raid(int diskn){
-    if(raidInfo.init==0) return -2;
+    if (!raidInfo.init) {
+        if (load_raidblock() < 0) {
+            printf("RAID load failed\n");
+            return -1;
+        }
+    }
 
     if(disks[diskn-1].isOk) return 0;
+    printf("Repairing disk %d...\n", diskn-1);
     switch(raidInfo.type){
         case RAID0:
             disks[diskn-1].isOk = 1;
@@ -431,6 +499,7 @@ int disk_repaired_raid(int diskn){
         default:
             break;
     }
+    save_raidblock();
     return -1;
 };
 
@@ -445,9 +514,12 @@ int repaired_raid1(int diskn){
                 write_block(d+1,j,data);
             }
             disks[d].isOk = 1;
+            save_raidblock();
             return 0;
         }
     }
+    printf(" All disks broken!" );
+    save_raidblock();
     return -1;
 }
 
@@ -464,16 +536,20 @@ int repaired_raid01(int diskn){
             write_block(d+1,j,data);
         }
         disks[d].isOk = 1;
+        save_raidblock();
         return 0;
+
     }
+    printf(" CopyDisk isn't ok! Repair failed!" );
+    save_raidblock();
     return -1;
 }
 
 int repaired_raid4(int diskn){
   int d = diskn-1;
   int dataDisks = raidInfo.diskNum - 1;
-  uchar * temp = raid_parbuf;
-  uchar * buf = raid_oldbuf;
+  uchar * temp = buf2;
+  uchar * buf = buf1;
     if(d != dataDisks) {
         printf("Repair of disk %d via parity... \n", d);
 
@@ -483,7 +559,11 @@ int repaired_raid4(int diskn){
 
             for (int i = 0; i < dataDisks; i++) {
                 if(i == d) continue;
-
+                if(!disks[i].isOk){
+                    printf("Fixing disk failed! More than one disk broken! \n");
+                    save_raidblock();
+                    return -1;
+                }
                 read_block(i+1, b, temp);
                 for (int j = 0; j < BSIZE; j++)
                     buf[j] ^= temp[j];
@@ -492,6 +572,7 @@ int repaired_raid4(int diskn){
             write_block(d+1, b, buf);
         }
         disks[d].isOk = 1;
+        save_raidblock();
         return 0;
     }else if(d == dataDisks) {
         printf("Repairing parity disk %d...\n", d);
@@ -502,6 +583,11 @@ int repaired_raid4(int diskn){
 
             for (int i = 0; i < dataDisks; i++) {
                 read_block(i+1, b, temp);
+                if(!disks[i].isOk){
+                    printf("Fixing disk failed! More than one disk broken! \n");
+                    save_raidblock();
+                    return -1;
+                }
                 for (int j = 0; j< BSIZE; j++)
                     buf[j] ^= temp[j];
             }
@@ -509,14 +595,16 @@ int repaired_raid4(int diskn){
             write_block(dataDisks+1, b, buf);
         }
         disks[d].isOk = 1;
+        save_raidblock();
         return 0;
     }
+    save_raidblock();
     return -1;
 }
 
 int repaired_raid5(int diskn){
-    uchar *buf = raid_oldbuf;
-    uchar *tmp = raid_parbuf;
+    uchar *buf = buf1;
+    uchar *tmp = buf2;
 
     int d = diskn - 1;
 
@@ -528,16 +616,26 @@ int repaired_raid5(int diskn){
             memset(buf, 0, BSIZE);
             for (int i = 0; i < raidInfo.diskNum; i++) {
                 if (i == parityBlock) continue;
+                if(!disks[i].isOk){
+                    printf("Fixing disk failed! More than one disk broken! \n");
+                    save_raidblock();
+                    return -1;
+                }
                 read_block(i+1, b, tmp);
                 for (int j = 0; j < BSIZE; j++)
                     buf[j] ^= tmp[j];
             }
-            write_block(parityBlock+1, b, buf);
+            write_block(d+1, b, buf);
         } else {
             printf("Fixing block no%d \n", b);
             read_block(parityBlock+1, b, buf);
             for (int i = 0; i < raidInfo.diskNum; i++) {
                 if (i == parityBlock || i == d) continue;
+                if(!disks[i].isOk){
+                    printf("Fixing disk failed! More than one disk broken! \n");
+                    save_raidblock();
+                    return -1;
+                }
                 read_block(i+1, b, tmp);
                 for (int j = 0; j < BSIZE; j++)
                     buf[j] ^= tmp[j];
@@ -546,5 +644,6 @@ int repaired_raid5(int diskn){
         }
     }
     disks[d].isOk = 1;
+    save_raidblock();
     return 0;
 }

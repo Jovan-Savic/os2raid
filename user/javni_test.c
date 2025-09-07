@@ -7,7 +7,7 @@ static int f = 1;
 int
 main(int argc, char *argv[])
 {
-  init_raid(RAID5);
+  //init_raid(RAID5);
 
   uint disk_num, block_num, block_size;
   info_raid(&block_num, &block_size, &disk_num);
@@ -35,8 +35,10 @@ main(int argc, char *argv[])
     disk_repaired_raid(4);
     disk_fail_raid(2);
     check_data(blocks, blk, block_size);
+    disk_repaired_raid(2);
     free(blk);
-    if(f)printf("Test finished succesfuly \n");
+    if(f)printf("Test finished succesfully \n");
+	else printf("Test finished unsuccessfully \n");
   exit(0);
 }
 
