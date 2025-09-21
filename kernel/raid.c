@@ -14,9 +14,10 @@ static struct RAIDINFO{
 
 static struct DISK{
     uint isOk;
+    struct sleeplock lock;
 } disks[DISKS];
 
-
+struct sleeplock raidlock;
 
 struct raidblock {
     enum RAID_TYPE type;
@@ -143,17 +144,27 @@ int init_raid(enum RAID_TYPE raid){
     raidInfo.type = raid; //raid0
     raidInfo.diskNum = DISKS; //2
     raidInfo.blockSz = BSIZE; //1024
-    raidInfo.diskSz = USER_BLOCKS_PER_DISK; //1024
+    raidInfo.diskSz = USER_BLOCKS_PER_DISK; //1023
 	raidInfo.init = 1;
-
+    initsleeplock(&raidlock, "raidlock");
     for(int i = 0; i < DISKS; i++){
+        initsleeplock(&disks[i].lock, "disklock");
         disks[i].isOk = 1;
     }
+    acquiresleep(&raidlock);
+
+   for(int i = 0; i < raidInfo.diskNum; i++) acquiresleep(&disks[i].lock);
+
     save_raidblock();
+
+    for(int i = raidInfo.diskNum-1; i >=0 ; i--) releasesleep(&disks[i].lock);
+
+    releasesleep(&raidlock);
     return 0;
 }
 
 int info_raid(uint *blkn, uint *blks, uint *diskn){
+    acquiresleep(&raidlock);
     if (!raidInfo.init) {
         if (load_raidblock() < 0) {
             printf("RAID load failed\n");
@@ -163,40 +174,59 @@ int info_raid(uint *blkn, uint *blks, uint *diskn){
     *blkn = raidInfo.diskSz;
     *blks = raidInfo.blockSz;
     *diskn = raidInfo.diskNum;
-
+    releasesleep(&raidlock);
     return 0;
 }
 
 int destroy_raid(){
+    acquiresleep(&raidlock);
     raidInfo.init = 0;
+
+   for(int i = 0; i < raidInfo.diskNum; i++) acquiresleep(&disks[i].lock);
     save_raidblock();
+    for(int i = raidInfo.diskNum-1; i >=0 ; i--) releasesleep(&disks[i].lock);
+   releasesleep(&raidlock);
     return 0;
 
 }
 
 int disk_fail_raid(int diskn){
+
+      acquiresleep(&raidlock);
+      int blocks = raidInfo.diskSz;
+
       uchar *buf = kalloc();
       memset(buf, 0, BSIZE);
       printf("Breaking disk no%d \n", diskn-1);
-       for(int j=0; j <raidInfo.diskSz;j++){
+      acquiresleep(&disks[diskn-1].lock);
+       for(int j=0; j <blocks;j++){
                 write_block(diskn,j,buf);
             }
-	disks[diskn-1].isOk= 0;
+	  disks[diskn-1].isOk= 0;
+      releasesleep(&disks[diskn-1].lock);
+
     save_raidblock();
+
+    releasesleep(&raidlock);
+
     kfree(buf);
     return 0;
 }
 
 //==================================================================================================
 int read_raid(int blkn, uchar* data){
+
+    acquiresleep(&raidlock);
     if (!raidInfo.init) {
         if (load_raidblock() < 0) {
             printf("RAID load failed\n");
             return -1;
         }
     }
+    enum RAID_TYPE type = raidInfo.type;
+    releasesleep(&raidlock);
 
-    switch(raidInfo.type){
+    switch(type){
         case RAID0:
             return read_raid0(blkn,data);
         case RAID1:
@@ -215,26 +245,42 @@ int read_raid(int blkn, uchar* data){
 
 int read_raid0(int blkn, uchar* data){
 
+    acquiresleep(&raidlock);
     int d = blkn % raidInfo.diskNum;
     int b = blkn / raidInfo.diskNum;
+    int blocks = raidInfo.diskSz;
+    releasesleep(&raidlock);
 
-    if(!disks[d].isOk) return -1;
-     if(b >= raidInfo.diskSz || b<0) return -2;
+    acquiresleep(&disks[d].lock);
+    if(!disks[d].isOk) {  releasesleep(&disks[d].lock); return -1;}
+
+     if(b >= blocks || b<0) {releasesleep(&disks[d].lock); return -2; }
     printf(" Read from disk %d \n", d);
     read_block(d+1,b,data);
+    releasesleep(&disks[d].lock);
+
     return 0;
 }
 
 int read_raid1(int blkn, uchar* data){
 
-	if(blkn >= raidInfo.diskSz || blkn<0) return -2;
+    acquiresleep(&raidlock);
+    int numOfDisks = raidInfo.diskNum;
+    int blocks = raidInfo.diskSz;
+    releasesleep(&raidlock);
 
-	for(int i =0; i <raidInfo.diskNum;i++){
+	if(blkn >= blocks || blkn<0) return -2;
+
+	for(int i =0; i < numOfDisks ;i++){
+
+        acquiresleep(&disks[i].lock);
 		if(disks[i].isOk){
 			read_block(i+1,blkn,data);
 			printf(" Read from disk %d \n", i);
+            releasesleep(&disks[i].lock);
 			return 0;
 		}
+        releasesleep(&disks[i].lock);
 	}
 	// All raid1 disks are broken
     return -1;
@@ -242,124 +288,146 @@ int read_raid1(int blkn, uchar* data){
 
 int read_raid01(int blkn, uchar* data){
 
+    acquiresleep(&raidlock);
 	int stripelen = raidInfo.diskNum/2;
 	int b = blkn/stripelen;
 	int d = blkn%stripelen;
 	int copyDisk= (d+stripelen) % raidInfo.diskNum;
+    int blocks = raidInfo.diskSz;
+    releasesleep(&raidlock);
 
-	if(b >= raidInfo.diskSz || b<0) return -2;
+	if(b >= blocks || b<0) return -2;
+
+
+    acquiresleep(&disks[d].lock);
 
 	if(disks[d].isOk){
         printf(" Read from disk %d \n", d);
 	    read_block(d+1,b,data);
+    releasesleep(&disks[d].lock);
 	    return 0;
 	}
 	else if(disks[copyDisk].isOk){
+        releasesleep(&disks[d].lock);
 
+        acquiresleep(&disks[copyDisk].lock);
 	    read_block(copyDisk+1,b,data);
 	    printf(" Read from disk %d \n", copyDisk);
+        releasesleep(&disks[copyDisk].lock);
 	    return 0;
 	}
+
+    releasesleep(&disks[d].lock);
     return -1;
 }
 
 int read_raid4(int blkn, uchar* data){
 
-  int dataDisks = raidInfo.diskNum - 1;
+    acquiresleep(&raidlock);
+    int dataDisks = raidInfo.diskNum - 1;
     int d = blkn % dataDisks;
     int b = blkn / dataDisks;
+    int blocks = raidInfo.diskSz;
+    releasesleep(&raidlock);
 
-    if(b >= raidInfo.diskSz || b < 0) return -2;
+    if(b >= blocks || b < 0) return -2;
 
+    acquiresleep(&disks[d].lock);
     if(disks[d].isOk) {
        printf(" Read from disk %d \n", d);
       read_block(d+1, b, data);
+    releasesleep(&disks[d].lock);
       return 0;
     }
     else {
         printf(" Parity read from disk %d \n", d);
-        uchar * parity = kalloc();
+        releasesleep(&disks[d].lock);
+         for(int i = 0; i < raidInfo.diskNum; i++) acquiresleep(&disks[i].lock);
+
         uchar * buf = kalloc();
+        memset(data, 0, BSIZE);
 
-        read_block(dataDisks+1, b, parity);
 
-        for(int i = 0; i < BSIZE; i++) {
-          data[i] = parity[i];
-        }
-        for(int i = 0; i < dataDisks; i++) {
+        for(int i = 0; i < dataDisks+1; i++) {
             if(i == d) continue;
             if(!disks[i].isOk) {
               kfree(buf);
-              kfree(parity);
-              return -1;
-            }
-            read_block(i+1, b, buf);
-            for(int j = 0; j < BSIZE; j++)
-                data[j] ^= buf[j];
+              for(int k = raidInfo.diskNum-1; k >=0 ; k--) releasesleep(&disks[k].lock);
+          return -1;
         }
+        read_block(i+1, b, buf);
+        for(int j = 0; j < BSIZE; j++)
+            data[j] ^= buf[j];
+        }
+
+        for(int i = raidInfo.diskNum-1; i >=0 ; i--) releasesleep(&disks[i].lock);
         kfree(buf);
-        kfree(parity);
         return 0;
     }
 }
 
 int read_raid5(int blkn, uchar *data){
 
+    acquiresleep(&raidlock);
     int dataDisks = raidInfo.diskNum - 1;// 3 [0,1,2,3]
     int stripe = blkn / dataDisks; //9/3 = 3 [0-1024]
     int d = blkn % dataDisks; // 9%3 = 0 [0,1,2]
-
     int parityBlock = stripe % raidInfo.diskNum;// [0,1,2,3]
+    int blocks = raidInfo.diskSz;
+    releasesleep(&raidlock);
+
      if(d >= parityBlock) {
       d++;
     }
 
-    if(stripe >= raidInfo.diskSz || stripe < 0) return -2; //ok
+    if(stripe >= blocks || stripe < 0) return -2; //ok
 
-
+    acquiresleep(&disks[d].lock);
     if(disks[d].isOk){ //
       printf(" Read from disk %d \n", d);
       read_block(d+1, stripe, data);
+      releasesleep(&disks[d].lock);
       return 0;
     }else{
+      releasesleep(&disks[d].lock);
+       for(int i = 0; i < raidInfo.diskNum; i++) acquiresleep(&disks[i].lock);
 
       printf(" Parity read from disk %d \n", d);
-      uchar * parity = kalloc();
       uchar * buf = kalloc();
-
-    read_block(parityBlock+1, stripe, parity);
-
-     for(int i = 0; i < BSIZE; i++) {
-          data[i] = parity[i];
-        }
+      memset(data, 0, BSIZE);
 
     for(int i = 0; i < raidInfo.diskNum; i++){
-        if(i == parityBlock || i == d) continue;
+        if(i == d) continue;
         if(!disks[i].isOk) {
           kfree(buf);
-          kfree(parity);
+          for(int k = raidInfo.diskNum-1; k >=0 ; k--) releasesleep(&disks[k].lock);
           return -1;
         }
         read_block(i+1, stripe, buf);
         for(int j = 0; j < BSIZE; j++)
             data[j] ^= buf[j];
+
     }
+
+
+    for(int i = raidInfo.diskNum-1; i >=0 ; i--) releasesleep(&disks[i].lock);
     kfree(buf);
-    kfree(parity);
     return 0;
     }
 }
-
 //==================================================================================================
 int write_raid(int blkn, uchar* data){
+    acquiresleep(&raidlock);
     if (!raidInfo.init) {
         if (load_raidblock() < 0) {
             printf("RAID load failed\n");
             return -1;
         }
     }
+    enum RAID_TYPE type = raidInfo.type;
+    releasesleep(&raidlock);
 
-    switch(raidInfo.type){
+    switch(type){
         case RAID0:
             return write_raid0(blkn,data);
         case RAID1:
@@ -377,27 +445,38 @@ int write_raid(int blkn, uchar* data){
 }
 
 int write_raid0(int blkn, uchar* data){
-
+    acquiresleep(&raidlock);
     int d = blkn % raidInfo.diskNum;
     int b = blkn / raidInfo.diskNum;
+    int blocks = raidInfo.diskSz;
+    releasesleep(&raidlock);
 
-    if(!disks[d].isOk) return -1;
-      if(b >= raidInfo.diskSz || b<0) return -2;
+    acquiresleep(&disks[d].lock);
+    if(!disks[d].isOk) {  releasesleep(&disks[d].lock); return -1;}
+    if(b >= blocks || b<0) {releasesleep(&disks[d].lock); return -2; }
 
     write_block(d+1,b,data);
+    releasesleep(&disks[d].lock);
+
     return 0;
 }
 
 int write_raid1(int blkn, uchar* data){
 
-    if(blkn >= raidInfo.diskSz || blkn<0) return -2;
-	int f = -1; //must write in both pairs if possible
+    acquiresleep(&raidlock);
+    int numOfDisks = raidInfo.diskNum;
+    int blocks = raidInfo.diskSz;
+    releasesleep(&raidlock);
+	if(blkn >= blocks || blkn<0) return -2;
+	int f = -1; //must write in all disks if possible
 
-	for(int i =0; i <raidInfo.diskNum;i++){
+	for(int i =0; i <numOfDisks;i++){
+        acquiresleep(&disks[i].lock);
 		if(disks[i].isOk){
 			f=0;
 			write_block(i+1,blkn,data);
 		}
+        releasesleep(&disks[i].lock);
 	}
 
 	// All raid1 disks are broken
@@ -406,14 +485,22 @@ int write_raid1(int blkn, uchar* data){
 
 int write_raid01(int blkn, uchar* data){
 
+    acquiresleep(&raidlock);
 	int stripelen = raidInfo.diskNum/2;
 	int b = blkn/stripelen;
 	int d = blkn%stripelen;
 	int copyDisk= (d+stripelen) % raidInfo.diskNum;
 	int f = -1;//must write in both pairs if possible
+    int blocks = raidInfo.diskSz;
+    releasesleep(&raidlock);
 
-	if(b >= raidInfo.diskSz || b<0) return -2;
+	if(b >= blocks || b<0) return -2;
 
+    int first = d < copyDisk ? d : copyDisk;
+    int second = d < copyDisk ? copyDisk : d;
+
+    acquiresleep(&disks[first].lock);
+    acquiresleep(&disks[second].lock);
 	if(disks[d].isOk){
 
 	    write_block(d+1,b,data);
@@ -424,18 +511,31 @@ int write_raid01(int blkn, uchar* data){
 	    write_block(copyDisk+1,b,data);
 	    f= 0;
 	}
+
+    releasesleep(&disks[second].lock);
+    releasesleep(&disks[first].lock);
     return f;
 }
 
 //we take last disk for parity as its easier to iterate without last then to skip Z
 int write_raid4(int blkn, uchar* data){
-
+    acquiresleep(&raidlock);
     int dataDisks = raidInfo.diskNum - 1;
     int d = blkn % dataDisks;
     int b = blkn / dataDisks;
+    int blocks = raidInfo.diskSz;
+    releasesleep(&raidlock);
 
-    if(!disks[d].isOk) return -1;
-    if(b >= raidInfo.diskSz || b < 0) return -2;
+    if(b >= blocks || b < 0) return -2;
+
+    acquiresleep(&disks[d].lock);
+    acquiresleep(&disks[dataDisks].lock);
+
+    if (!disks[d].isOk || !disks[dataDisks].isOk) {
+    releasesleep(&disks[dataDisks].lock);
+    releasesleep(&disks[d].lock);
+    return -1;
+}
 
     uchar * parity = kalloc();
     uchar * old = kalloc();
@@ -449,25 +549,38 @@ int write_raid4(int blkn, uchar* data){
     }
 
     write_block(dataDisks+1, b, parity);
+
+    releasesleep(&disks[dataDisks].lock);
+    releasesleep(&disks[d].lock);
+
     kfree(old);
     kfree(parity);
     return 0;
 }
 // n-1 disks
 int write_raid5(int blkn, uchar *data){
-
+    acquiresleep(&raidlock);
     int dataDisks = raidInfo.diskNum - 1;
     int stripe = blkn / dataDisks;
     int d = blkn % dataDisks;
-
     int parityBlock = stripe % raidInfo.diskNum;
+    releasesleep(&raidlock);
      if(d >= parityBlock) {
       d++;
     }
-    if(!disks[d].isOk) return -1;
     if(stripe >= raidInfo.diskSz || stripe < 0) return -2;
 
+    int first = d < parityBlock ? d : parityBlock;
+    int second = d < parityBlock ? parityBlock : d;
 
+    acquiresleep(&disks[first].lock);
+    acquiresleep(&disks[second].lock);
+
+    if (!disks[d].isOk || !disks[parityBlock].isOk) {
+    releasesleep(&disks[second].lock);
+    releasesleep(&disks[first].lock);
+    return -1;
+    }
     uchar * parity = kalloc();
     uchar * old = kalloc();
 
@@ -479,6 +592,9 @@ int write_raid5(int blkn, uchar *data){
         parity[i] ^= old[i] ^ data[i];
 
     write_block(parityBlock+1, stripe, parity);
+    releasesleep(&disks[second].lock);
+    releasesleep(&disks[first].lock);
+
     kfree(old);
     kfree(parity);
     return 0;
@@ -487,6 +603,12 @@ int write_raid5(int blkn, uchar *data){
 
 //==================================================================================================
 int disk_repaired_raid(int diskn){
+    int ret = -1;
+    acquiresleep(&raidlock);
+    for(int i = 0; i < raidInfo.diskNum; i++){
+        acquiresleep(&disks[i].lock);
+    }
+
     if (!raidInfo.init) {
         if (load_raidblock() < 0) {
             printf("RAID load failed\n");
@@ -499,20 +621,26 @@ int disk_repaired_raid(int diskn){
     switch(raidInfo.type){
         case RAID0:
             disks[diskn-1].isOk = 1;
-            return 0;
+            ret= 0;
         case RAID1:
-            return repaired_raid1(diskn);
+            ret= repaired_raid1(diskn);
         case RAID0_1:
-            return repaired_raid01(diskn);
+            ret = repaired_raid01(diskn);
         case RAID4:
-            return repaired_raid4(diskn);
+            ret = repaired_raid4(diskn);
         case RAID5:
-            return repaired_raid5(diskn);
+            ret = repaired_raid5(diskn);
         default:
             break;
     }
     save_raidblock();
-    return -1;
+
+    for(int i = raidInfo.diskNum-1; i >=0 ; i--){
+        releasesleep(&disks[i].lock);
+    }
+
+    releasesleep(&raidlock);
+    return ret;
 }
 
 int repaired_raid1(int diskn){
