@@ -7,7 +7,8 @@ static int f = 1;
 int
 main(int argc, char *argv[])
 {
-  //init_raid(RAID5);
+
+   init_raid(RAID4);
 
   uint disk_num, block_num, block_size;
   info_raid(&block_num, &block_size, &disk_num);
