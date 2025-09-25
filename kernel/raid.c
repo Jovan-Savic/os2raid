@@ -135,6 +135,12 @@ int load_raidblock(void) {
         raidInfo.init    = 1;
         f=0;
     }
+
+	initsleeplock(&raidlock, "raidlock");
+    for(int i = 0; i < DISKS; i++){
+        initsleeplock(&disks[i].lock, "disklock");
+        disks[i].isOk = 1;
+    }
     kfree(buf);
     return f;
 }
@@ -146,31 +152,31 @@ int init_raid(enum RAID_TYPE raid){
     raidInfo.blockSz = BSIZE; //1024
     raidInfo.diskSz = USER_BLOCKS_PER_DISK; //1023
 	raidInfo.init = 1;
-    initsleeplock(&raidlock, "raidlock");
+	initsleeplock(&raidlock, "raidlock");
     for(int i = 0; i < DISKS; i++){
         initsleeplock(&disks[i].lock, "disklock");
         disks[i].isOk = 1;
     }
     acquiresleep(&raidlock);
-
    for(int i = 0; i < raidInfo.diskNum; i++) acquiresleep(&disks[i].lock);
 
     save_raidblock();
 
     for(int i = raidInfo.diskNum-1; i >=0 ; i--) releasesleep(&disks[i].lock);
-
     releasesleep(&raidlock);
     return 0;
 }
 
 int info_raid(uint *blkn, uint *blks, uint *diskn){
-    acquiresleep(&raidlock);
+
     if (!raidInfo.init) {
         if (load_raidblock() < 0) {
             printf("RAID load failed\n");
             return -1;
         }
     }
+
+	acquiresleep(&raidlock);
     *blkn = raidInfo.diskSz;
     *blks = raidInfo.blockSz;
     *diskn = raidInfo.diskNum;
@@ -216,13 +222,15 @@ int disk_fail_raid(int diskn){
 //==================================================================================================
 int read_raid(int blkn, uchar* data){
 
-    acquiresleep(&raidlock);
+
     if (!raidInfo.init) {
         if (load_raidblock() < 0) {
             printf("RAID load failed\n");
             return -1;
         }
     }
+
+	acquiresleep(&raidlock);
     enum RAID_TYPE type = raidInfo.type;
     releasesleep(&raidlock);
 
@@ -417,13 +425,14 @@ int read_raid5(int blkn, uchar *data){
 }
 //==================================================================================================
 int write_raid(int blkn, uchar* data){
-    acquiresleep(&raidlock);
+
     if (!raidInfo.init) {
         if (load_raidblock() < 0) {
             printf("RAID load failed\n");
             return -1;
         }
     }
+	acquiresleep(&raidlock);
     enum RAID_TYPE type = raidInfo.type;
     releasesleep(&raidlock);
 
@@ -604,10 +613,7 @@ int write_raid5(int blkn, uchar *data){
 //==================================================================================================
 int disk_repaired_raid(int diskn){
     int ret = -1;
-    acquiresleep(&raidlock);
-    for(int i = 0; i < raidInfo.diskNum; i++){
-        acquiresleep(&disks[i].lock);
-    }
+
 
     if (!raidInfo.init) {
         if (load_raidblock() < 0) {
@@ -616,6 +622,10 @@ int disk_repaired_raid(int diskn){
         }
     }
 
+	 acquiresleep(&raidlock);
+    for(int i = 0; i < raidInfo.diskNum; i++){
+        acquiresleep(&disks[i].lock);
+    }
     if(disks[diskn-1].isOk) return 0;
     printf("Repairing disk %d...\n", diskn-1);
     switch(raidInfo.type){
