@@ -4,7 +4,6 @@
 
 This project represents a fully functional subsystem for RAID (Redundant Array of Independent Disks) implementation inside the xv6 operating system. It is completely made from scratch in the C language, directly modifying the xv6 kernel to extend it with RAID functionality. No external libraries were used.  
 
-The project was the main assignment of the ***Operating Systems 2*** course at the School of Electrical Engineering, University of Belgrade, in the 2024/2025 academic year.
 
 ## RAID Subsystem overview
 
@@ -23,7 +22,7 @@ Key features include:
 - Handling disk failures and repairs during runtime
 - Recovery of lost data after disk repair
 - Destruction of RAID structure (cleanup)
-- Concurrency support for multiple processes accessing RAID simultaneously
+- Concurrency support for multiple processes accessing the RAID simultaneously
 
 ## Important notes
 
@@ -108,8 +107,6 @@ void read_block(int diskn, int blkn, uchar* data);
 The Standard C library is **not available** in kernel space; all required low-level functions are provided.  
 
 ## Want to see more?
-
-The complete project specification is available on the course website: [OS2 – Project](http://os.etf.bg.ac.rs/OS2/index.htm).  
 
 It is recommended to understand:
 - RAID concepts (striping, mirroring, parity)  
