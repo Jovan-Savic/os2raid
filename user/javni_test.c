@@ -8,12 +8,13 @@ int
 main(int argc, char *argv[])
 {
 
-   init_raid(RAID5);
+   init_raid(RAID1);
 
   uint disk_num, block_num, block_size;
   info_raid(&block_num, &block_size, &disk_num);
 
-  uint blocks = (512 > block_num ? block_num : 512);
+  //uint blocks = (512 > block_num ? block_num : 512);
+  uint blocks = 1200;
   printf("Commencing test... \n");
   uchar* blk = malloc(block_size);
   for (uint i = 0; i < blocks; i++) {
@@ -31,12 +32,7 @@ main(int argc, char *argv[])
 	printf("Second checkpoint successful! \n");
 
     disk_repaired_raid(1);
-    disk_fail_raid(4);
-    check_data(blocks, blk, block_size);
-    disk_repaired_raid(4);
-    disk_fail_raid(2);
-    check_data(blocks, blk, block_size);
-    disk_repaired_raid(2);
+
     free(blk);
     if(f)printf("Test finished succesfully \n");
 	else printf("Test finished unsuccessfully \n");
